@@ -141,6 +141,7 @@ pub async fn sync(
     vendor_path: Option<PathBuf>,
     cargo_lock_filepath: Option<PathBuf>,
     skip_rustup: bool,
+    skip_crates: bool,
 ) -> Result<(), MirrorError> {
     if !path.join("mirror.toml").exists() {
         eprintln!(
@@ -196,7 +197,7 @@ pub async fn sync(
     }
 
     if let Some(crates) = mirror.crates {
-        if crates.sync {
+        if crates.sync && !skip_crates {
             sync_crates(
                 path,
                 vendor_path,
