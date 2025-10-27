@@ -768,7 +768,7 @@ pub async fn sync(
         let prefix = padded_prefix_message(step, num_steps, "Syncing latest stable");
         if let Err(e) = sync_rustup_channel(
             path,
-            &rustup,
+            rustup,
             prefix,
             "stable",
             mirror.retries,
@@ -797,7 +797,7 @@ pub async fn sync(
         let prefix = padded_prefix_message(step, num_steps, "Syncing latest beta");
         if let Err(e) = sync_rustup_channel(
             path,
-            &rustup,
+            rustup,
             prefix,
             "beta",
             mirror.retries,
@@ -826,7 +826,7 @@ pub async fn sync(
         let prefix = padded_prefix_message(step, num_steps, "Syncing latest nightly");
         if let Err(e) = sync_rustup_channel(
             path,
-            &rustup,
+            rustup,
             prefix,
             "nightly",
             mirror.retries,
@@ -857,7 +857,7 @@ pub async fn sync(
                 padded_prefix_message(step, num_steps, &format!("Syncing pinned rust {version}"));
             if let Err(e) = sync_rustup_channel(
                 path,
-                &rustup,
+                rustup,
                 prefix,
                 version,
                 mirror.retries,
