@@ -571,13 +571,10 @@ pub fn get_rustup_version(path: &Path) -> Result<String, SyncError> {
     Ok(release_data.version)
 }
 
-/// Synchronize a rustup channel (stable, beta, or nightly).
-#[allow(clippy::too_many_arguments)]
-pub async fn sync_rustup_channel(
+async fn download_channel_file(
+    client: &Client,
     path: &Path,
     source: &str,
-    threads: usize,
-    prefix: String,
     channel: &str,
     retries: usize,
     user_agent: &HeaderValue,
@@ -585,7 +582,7 @@ pub async fn sync_rustup_channel(
     download_gz: bool,
     download_xz: bool,
     platforms: &Platforms,
-) -> Result<(), SyncError> {
+) -> Result<(String, Vec<(String, String)>, Vec<String>), SyncError> {
     // Download channel file
     let (channel_url, channel_path, extra_files) =
         if let Some(inner_channel) = channel.strip_prefix("nightly-") {
@@ -601,9 +598,8 @@ pub async fn sync_rustup_channel(
             (url, path, Vec::new())
         };
     let channel_part_path = append_to_path(&channel_path, ".part");
-    let client = Client::new();
     download_with_sha256_file(
-        &client,
+        client,
         &channel_url,
         &channel_part_path,
         retries,
@@ -621,6 +617,40 @@ pub async fn sync_rustup_channel(
         platforms,
     )?;
     move_if_exists_with_sha256(&channel_part_path, &channel_path)?;
+
+    Ok((date, files, extra_files))
+}
+
+/// Synchronize a rustup channel (stable, beta, or nightly).
+#[allow(clippy::too_many_arguments)]
+pub async fn sync_rustup_channel(
+    path: &Path,
+    source: &str,
+    threads: usize,
+    prefix: String,
+    channel: &str,
+    retries: usize,
+    user_agent: &HeaderValue,
+    download_dev: bool,
+    download_gz: bool,
+    download_xz: bool,
+    platforms: &Platforms,
+) -> Result<(), SyncError> {
+    let client = Client::new();
+
+    let (date, files, extra_files) = download_channel_file(
+        &client,
+        path,
+        source,
+        channel,
+        retries,
+        user_agent,
+        download_dev,
+        download_gz,
+        download_xz,
+        platforms,
+    )
+    .await?;
 
     let pb = panamax_progress_bar(files.len(), prefix);
     pb.enable_steady_tick(Duration::from_millis(10));
