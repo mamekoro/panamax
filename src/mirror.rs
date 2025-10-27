@@ -2,9 +2,10 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+use chrono::TimeDelta;
 use console::style;
 use reqwest::header::HeaderValue;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use thiserror::Error;
 
 use crate::crates::is_new_crates_format;
@@ -57,7 +58,29 @@ pub struct ConfigRustup {
     pub keep_latest_stables: Option<usize>,
     pub keep_latest_betas: Option<usize>,
     pub keep_latest_nightlies: Option<usize>,
+    /// The latest nightly toolchain will only be updated if its age exceeds this duration (in days).
+    #[serde(
+        default,
+        serialize_with = "serialize_nightly_max_age",
+        deserialize_with = "deserialize_nightly_max_age"
+    )]
+    pub nightly_max_age: Option<TimeDelta>,
     pub pinned_rust_versions: Option<Vec<String>>,
+}
+
+fn serialize_nightly_max_age<S>(days: &Option<TimeDelta>, s: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    Serialize::serialize(&days.map(|t| t.num_days()), s)
+}
+
+fn deserialize_nightly_max_age<'de, D>(deserializer: D) -> Result<Option<TimeDelta>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let days: i64 = Deserialize::deserialize(deserializer)?;
+    Ok(Some(TimeDelta::days(days)))
 }
 
 #[derive(Serialize, Deserialize, Debug)]
