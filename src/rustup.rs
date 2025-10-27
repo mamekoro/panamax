@@ -625,8 +625,7 @@ async fn download_channel_file(
 #[allow(clippy::too_many_arguments)]
 pub async fn sync_rustup_channel(
     path: &Path,
-    source: &str,
-    threads: usize,
+    rustup: &ConfigRustup,
     prefix: String,
     channel: &str,
     retries: usize,
@@ -637,6 +636,11 @@ pub async fn sync_rustup_channel(
     platforms: &Platforms,
 ) -> Result<(), SyncError> {
     let client = Client::new();
+    let ConfigRustup {
+        download_threads: threads,
+        ref source,
+        ..
+    } = *rustup;
 
     let (date, files, extra_files) = download_channel_file(
         &client,
@@ -764,8 +768,7 @@ pub async fn sync(
         let prefix = padded_prefix_message(step, num_steps, "Syncing latest stable");
         if let Err(e) = sync_rustup_channel(
             path,
-            &rustup.source,
-            rustup.download_threads,
+            &rustup,
             prefix,
             "stable",
             mirror.retries,
@@ -794,8 +797,7 @@ pub async fn sync(
         let prefix = padded_prefix_message(step, num_steps, "Syncing latest beta");
         if let Err(e) = sync_rustup_channel(
             path,
-            &rustup.source,
-            rustup.download_threads,
+            &rustup,
             prefix,
             "beta",
             mirror.retries,
@@ -824,8 +826,7 @@ pub async fn sync(
         let prefix = padded_prefix_message(step, num_steps, "Syncing latest nightly");
         if let Err(e) = sync_rustup_channel(
             path,
-            &rustup.source,
-            rustup.download_threads,
+            &rustup,
             prefix,
             "nightly",
             mirror.retries,
@@ -856,8 +857,7 @@ pub async fn sync(
                 padded_prefix_message(step, num_steps, &format!("Syncing pinned rust {version}"));
             if let Err(e) = sync_rustup_channel(
                 path,
-                &rustup.source,
-                rustup.download_threads,
+                &rustup,
                 prefix,
                 version,
                 mirror.retries,
