@@ -61,6 +61,7 @@ pub struct ConfigRustup {
     /// The latest nightly toolchain will only be updated if its age exceeds this duration (in days).
     #[serde(
         default,
+        rename = "nightly_max_age_days",
         serialize_with = "serialize_nightly_max_age",
         deserialize_with = "deserialize_nightly_max_age"
     )]
