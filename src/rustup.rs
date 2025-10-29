@@ -5,6 +5,7 @@ use crate::download::{
 };
 use crate::mirror::{ConfigMirror, ConfigRustup, MirrorError};
 use crate::progress_bar::{current_step_prefix, padded_prefix_message};
+use chrono::{NaiveDate, TimeDelta};
 use console::style;
 use futures::StreamExt;
 use indicatif::{ProgressBar, ProgressFinish, ProgressStyle};
@@ -621,6 +622,39 @@ async fn download_channel_file(
     Ok((date, files, extra_files))
 }
 
+fn should_skip_nightly(path: &Path, date: &str, nightly_max_age: TimeDelta) -> bool {
+    let Ok(remote_date) = NaiveDate::parse_from_str(date, "%Y-%m-%d") else {
+        return false;
+    };
+
+    let Ok(mut channel_history) = get_channel_history(path, "nightly") else {
+        return false;
+    };
+
+    channel_history.versions.retain(|date, files| {
+        !files.is_empty()
+            && NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+            && (path.join("dist").join(date))
+                .read_dir()
+                .is_ok_and(|mut read_dir| read_dir.next().is_some())
+    });
+
+    let Some(local_date) = latest_dates_from_channel_history(&channel_history, 1)
+        .pop()
+        .and_then(|date| NaiveDate::parse_from_str(&date, "%Y-%m-%d").ok())
+    else {
+        return false;
+    };
+
+    let age = remote_date - local_date;
+    age <= nightly_max_age
+}
+
+pub enum SyncRustupStatus {
+    Done,
+    Skipped,
+}
+
 /// Synchronize a rustup channel (stable, beta, or nightly).
 #[allow(clippy::too_many_arguments)]
 pub async fn sync_rustup_channel(
@@ -634,7 +668,7 @@ pub async fn sync_rustup_channel(
     download_gz: bool,
     download_xz: bool,
     platforms: &Platforms,
-) -> Result<(), SyncError> {
+) -> Result<SyncRustupStatus, SyncError> {
     let client = Client::new();
     let ConfigRustup {
         download_threads: threads,
@@ -655,6 +689,13 @@ pub async fn sync_rustup_channel(
         platforms,
     )
     .await?;
+
+    // let chains are not allowed in Rust 2021.
+    if let Some(nightly_max_age) = rustup.nightly_max_age {
+        if channel == "nightly" && should_skip_nightly(path, &date, nightly_max_age) {
+            return Ok(SyncRustupStatus::Skipped);
+        }
+    }
 
     let pb = panamax_progress_bar(files.len(), prefix);
     pb.enable_steady_tick(Duration::from_millis(10));
@@ -711,7 +752,7 @@ pub async fn sync_rustup_channel(
     if errors_occurred == 0 {
         // Write channel history file
         add_to_channel_history(path, channel, &date, &files, &extra_files)?;
-        Ok(())
+        Ok(SyncRustupStatus::Done)
     } else {
         Err(SyncError::FailedDownloads {
             count: errors_occurred,
@@ -764,9 +805,11 @@ pub async fn sync(
 
     // Mirror stable
     step += 1;
-    if rustup.keep_latest_stables != Some(0) {
+    let result = if rustup.keep_latest_stables == Some(0) {
+        Ok(SyncRustupStatus::Skipped)
+    } else {
         let prefix = padded_prefix_message(step, num_steps, "Syncing latest stable");
-        if let Err(e) = sync_rustup_channel(
+        sync_rustup_channel(
             path,
             rustup,
             prefix,
@@ -779,23 +822,29 @@ pub async fn sync(
             &platforms,
         )
         .await
-        {
+    };
+    match result {
+        Ok(SyncRustupStatus::Done) => {}
+        Ok(SyncRustupStatus::Skipped) => {
+            eprintln!(
+                "{} Skipping syncing stable.",
+                current_step_prefix(step, num_steps)
+            );
+        }
+        Err(e) => {
             failures = true;
             eprintln!("Downloading stable release failed: {e:?}");
             eprintln!("You will need to sync again to finish this download.");
         }
-    } else {
-        eprintln!(
-            "{} Skipping syncing stable.",
-            current_step_prefix(step, num_steps)
-        );
     }
 
     // Mirror beta
     step += 1;
-    if rustup.keep_latest_betas != Some(0) {
+    let result = if rustup.keep_latest_betas == Some(0) {
+        Ok(SyncRustupStatus::Skipped)
+    } else {
         let prefix = padded_prefix_message(step, num_steps, "Syncing latest beta");
-        if let Err(e) = sync_rustup_channel(
+        sync_rustup_channel(
             path,
             rustup,
             prefix,
@@ -808,23 +857,29 @@ pub async fn sync(
             &platforms,
         )
         .await
-        {
+    };
+    match result {
+        Ok(SyncRustupStatus::Done) => {}
+        Ok(SyncRustupStatus::Skipped) => {
+            eprintln!(
+                "{} Skipping syncing beta.",
+                current_step_prefix(step, num_steps)
+            );
+        }
+        Err(e) => {
             failures = true;
             eprintln!("Downloading beta release failed: {e:?}");
             eprintln!("You will need to sync again to finish this download.");
         }
-    } else {
-        eprintln!(
-            "{} Skipping syncing beta.",
-            current_step_prefix(step, num_steps)
-        );
     }
 
     // Mirror nightly
     step += 1;
-    if rustup.keep_latest_nightlies != Some(0) {
+    let result = if rustup.keep_latest_nightlies == Some(0) {
+        Ok(SyncRustupStatus::Skipped)
+    } else {
         let prefix = padded_prefix_message(step, num_steps, "Syncing latest nightly");
-        if let Err(e) = sync_rustup_channel(
+        sync_rustup_channel(
             path,
             rustup,
             prefix,
@@ -837,16 +892,20 @@ pub async fn sync(
             &platforms,
         )
         .await
-        {
+    };
+    match result {
+        Ok(SyncRustupStatus::Done) => {}
+        Ok(SyncRustupStatus::Skipped) => {
+            eprintln!(
+                "{} Skipping syncing nightly.",
+                current_step_prefix(step, num_steps)
+            );
+        }
+        Err(e) => {
             failures = true;
             eprintln!("Downloading nightly release failed: {e:?}");
             eprintln!("You will need to sync again to finish this download.");
         }
-    } else {
-        eprintln!(
-            "{} Skipping syncing nightly.",
-            current_step_prefix(step, num_steps)
-        );
     }
 
     // Mirror pinned rust versions
