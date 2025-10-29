@@ -58,7 +58,7 @@ pub struct ConfigRustup {
     pub keep_latest_stables: Option<usize>,
     pub keep_latest_betas: Option<usize>,
     pub keep_latest_nightlies: Option<usize>,
-    /// The latest nightly toolchain will only be updated if its age exceeds this duration (in days).
+    /// The latest nightly channel will only be updated if its age exceeds this duration.
     #[serde(
         default,
         rename = "nightly_max_age_days",
