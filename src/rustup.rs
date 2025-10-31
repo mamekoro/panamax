@@ -5,7 +5,7 @@ use crate::download::{
 };
 use crate::mirror::{ConfigMirror, ConfigRustup, MirrorError};
 use crate::progress_bar::{current_step_prefix, padded_prefix_message};
-use chrono::{NaiveDate, TimeDelta};
+use chrono::{NaiveDate, TimeDelta, Utc};
 use console::style;
 use futures::StreamExt;
 use indicatif::{ProgressBar, ProgressFinish, ProgressStyle};
@@ -622,6 +622,32 @@ async fn download_channel_file(
     Ok((date, files, extra_files))
 }
 
+fn should_skip_stable(path: &Path) -> bool {
+    let Ok(mut channel_history) = get_channel_history(path, "stable") else {
+        return false;
+    };
+
+    channel_history.versions.retain(|date, files| {
+        !files.is_empty()
+            && NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+            && (path.join("dist").join(date))
+                .read_dir()
+                .is_ok_and(|mut read_dir| read_dir.next().is_some())
+    });
+
+    let Some(local_date) = latest_dates_from_channel_history(&channel_history, 1)
+        .pop()
+        .and_then(|date| NaiveDate::parse_from_str(&date, "%Y-%m-%d").ok())
+    else {
+        return false;
+    };
+
+    let next_release_date = local_date + TimeDelta::weeks(6);
+    let today = Utc::now().date_naive();
+
+    (next_release_date - today).num_weeks() < 6
+}
+
 fn should_skip_nightly(path: &Path, date: &str, nightly_max_age: TimeDelta) -> bool {
     let Ok(remote_date) = NaiveDate::parse_from_str(date, "%Y-%m-%d") else {
         return false;
@@ -675,6 +701,10 @@ pub async fn sync_rustup_channel(
         ref source,
         ..
     } = *rustup;
+
+    if channel == "stable" && should_skip_stable(path) {
+        return Ok(SyncRustupStatus::Skipped);
+    }
 
     let (date, files, extra_files) = download_channel_file(
         &client,
